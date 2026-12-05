@@ -1,38 +1,42 @@
 const express = require("express");
 const redis = require("redis");
 const cors = require("cors");
-const io = require("socket.io")(4000, {
+const http = require("http");
+const httpServer = http.createServer()
+
+const io = require("socket.io")(httpServer, {
     cors: {
         origin: ["http://localhost:3000"]
     }
 });
 
+httpServer.listen(process.env.SOCKET_PORT, "0.0.0.0", () => {
+    console.log("Socket.IO listening on port 4000");
+});
+
+
 io.on('connection', (socket) =>{
 
-    console.log("The number of connected sockets: " + socket.adapter.sids.size);
-    //connect redis subscriber
-    var sub = redis.createClient();
+    console.log("Number of connected sockets: " + socket.adapter.sids.size);
+    var sub = redis.createClient({
+        url: process.env.REDIS_URL
+    });
     sub.connect();
 
     console.log("connected: " + socket.id);
 
-    //disconnect
     socket.on('disconnect', () => {
         sub.quit();
         console.log("disconnected: " + socket.id);
     });
 
     socket.on('subscribe', (player, channel_room) => {
-
         if(player && channel_room){
-
             socket.join(channel_room);
-
-            //listener se prosledjuje u subscribe funkciji (iako u dokumentaciji pise da se prosledjuje .on() funkciji)
             sub.subscribe(channel_room, (message) => {
-                const poruka = JSON.parse(message);
+                const msg = JSON.parse(message);
                 console.log(message);
-                socket.broadcast.to(channel_room).emit("newmessage", poruka);
+                socket.broadcast.to(channel_room).emit("newmessage", msg);
             });
 
         }else{
@@ -48,7 +52,9 @@ const app = express();
 const port = 3001;
 
 
-const cli = redis.createClient();
+const cli = redis.createClient({
+    url: process.env.REDIS_URL
+});
 cli.connect();
 
 
@@ -68,7 +74,6 @@ app.post("/createChannel/:channel/:username", async (req,res) => {
     });
     
     if(!ret){
-
         //dodavanje novog kanala u listu aktivnih kanala
         let result = await cli.sAdd("AllChannels",channel_name, (err, reply) => { 
             if(err){
